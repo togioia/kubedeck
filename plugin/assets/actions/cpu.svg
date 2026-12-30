@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="196" height="196" viewBox="0 0 196 196">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="1" stop-color="#111c33"/>
+    </linearGradient>
+  </defs>
+  <rect width="196" height="196" rx="18" fill="url(#bg)"/>
+  <rect x="14" y="12" width="168" height="4" rx="2" fill="#38bdf8"/>
+  <text x="16" y="38" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="800" letter-spacing="1.5" fill="#38bdf8">CPU</text>
+  <circle cx="98" cy="103" r="44" fill="none" stroke="#1e293b" stroke-width="10"/>
+  <circle cx="98" cy="103" r="44" fill="none" stroke="#38bdf8" stroke-width="10" stroke-linecap="round" stroke-dasharray="276.46" stroke-dashoffset="27.65" transform="rotate(-90 98 103)"/>
+  <text x="98" y="115" text-anchor="middle" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="34" font-weight="800" fill="#f8fafc">%</text>
+  <text x="98" y="178" text-anchor="middle" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748b">media cluster · ultimi 30 s</text>
+</svg>

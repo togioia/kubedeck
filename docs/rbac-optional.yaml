@@ -1,0 +1,82 @@
+# OPTIONAL least-privilege identity for KubeDeck.
+# You do NOT need to apply this to use the plugin: it can use your normal
+# kubeconfig. Apply this only if you want a restricted ServiceAccount.
+#
+#   kubectl apply -f docs/rbac-optional.yaml
+#   kubectl -n kubedeck create token kubedeck --duration=8760h
+#
+# Then build a kubeconfig that uses that token as the current user.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kubedeck
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubedeck
+  namespace: kubedeck
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubedeck-read
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "pods", "events", "namespaces"]
+    verbs: ["get", "list", "watch"]
+  # Needed by the optional live dashboard (Prometheus through the API server proxy).
+  - apiGroups: [""]
+    resources: ["services/proxy"]
+    verbs: ["get"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubedeck-read
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubedeck-read
+subjects:
+  - kind: ServiceAccount
+    name: kubedeck
+    namespace: kubedeck
+---
+# Write access is namespaced on purpose: grant it only to the namespaces
+# where the deck is allowed to restart, scale or trigger workloads.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubedeck-operate
+  namespace: default
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["patch"]
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["patch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubedeck-operate
+  namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kubedeck-operate
+subjects:
+  - kind: ServiceAccount
+    name: kubedeck
+    namespace: kubedeck

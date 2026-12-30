@@ -1,0 +1,52 @@
+{
+  "name": "kubedeck",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "description": "Kubernetes and k3s control for Ulanzi Studio / Taurilanzi decks (Ulanzi D200 / D200X): live CPU, RAM, storage, nodes and pods tiles, cluster health, rollout restarts, scaling and CronJobs.",
+  "license": "MIT",
+  "author": "Tommaso Gioia (Algios)",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:live": "KUBEDECK_LIVE=1 node --import tsx --test tests/live.test.ts",
+    "cli": "tsx src/cli/kubedeck.ts",
+    "dashboard": "node dist/dashboard.cjs",
+    "package": "node scripts/build.mjs && node scripts/package.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.23.4",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.18",
+    "typescript": "^7.1.2"
+  },
+  "keywords": [
+    "kubernetes",
+    "k3s",
+    "k8s",
+    "ulanzi",
+    "taurilanzi",
+    "ulanzi-d200",
+    "stream-deck",
+    "homelab",
+    "devops",
+    "typescript"
+  ],
+  "homepage": "https://github.com/togioia/kubedeck#readme",
+  "bugs": {
+    "url": "https://github.com/togioia/kubedeck/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/togioia/kubedeck.git"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

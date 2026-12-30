@@ -1,0 +1,219 @@
+{
+  "Author": "Algios",
+  "Name": "KubeDeck",
+  "Description": "Kubernetes and k3s control for your deck: live CPU/RAM/storage/nodes/pods tiles, cluster health, rollout restarts, scaling and CronJobs.",
+  "Detail": "KubeDeck turns a Ulanzi D200 / D200X into a Kubernetes control panel. It talks directly to the cluster API using the computer's kubeconfig ($KUBECONFIG, ~/.kube/config or a per-key path) and installs nothing in the cluster.\n\nActions:\n- CPU, RAM, Storage, Nodes and Pods tiles: ring gauges / live counters refreshed every 2 s. CPU, RAM, Storage and active pods come from Prometheus (node-exporter / kube-state-metrics) through the Kubernetes API service proxy; node readiness comes from the API. Prometheus namespace/service/port are configurable per key.\n- Cluster Status: API reachability, nodes Ready/total, pods, issues and count of Warning events from the last 15 min, with a full card on the wide key.\n- Cluster Dashboard: Kubernetes logo with CPU, RAM, Storage and Nodes on one wide card.\n- Restart Deployment: rollout restart; hold the key ~0.7 s to confirm.\n- Scale Deployment: scale up/down by step or set exact replicas.\n- CronJob: toggle suspend/resume on tap; hold ~0.7 s to create a Job now.\n\nAuthentication: client certificates, bearer token / tokenFile, basic auth and exec credential plugins (EKS, GKE, AKS, kubelogin...). Works with k3s and any Kubernetes cluster.",
+  "Icon": "assets/plugin.svg",
+  "Version": "0.4.0",
+  "Category": "Development",
+  "CategoryIcon": "assets/category.svg",
+  "CodePath": "plugin/app.js",
+  "Type": "JavaScript",
+  "UUID": "com.algios.ulanzideck.kubedeck",
+  "SupportedInMultiActions": false,
+  "Actions": [
+    {
+      "Name": "Cluster Status",
+      "Icon": "assets/actions/status.svg",
+      "PropertyInspectorPath": "property-inspector/status/index.html",
+      "state": 0,
+      "States": [
+        {
+          "Name": "Status",
+          "Image": "assets/actions/status.svg"
+        }
+      ],
+      "Tooltip": "Live cluster health card: nodes, pods, issues and warnings",
+      "UUID": "com.algios.ulanzideck.kubedeck.clusterstatus",
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ],
+      "Devices": []
+    },
+    {
+      "Name": "Cluster Dashboard",
+      "Icon": "assets/actions/dashboard.svg",
+      "PropertyInspectorPath": "property-inspector/dashboard/index.html",
+      "state": 0,
+      "States": [
+        {
+          "Name": "Dashboard",
+          "Image": "assets/actions/dashboard.svg"
+        }
+      ],
+      "Tooltip": "Kubernetes logo with CPU %, RAM %, Storage % and nodes Ready/total",
+      "UUID": "com.algios.ulanzideck.kubedeck.clusterdashboard",
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ],
+      "Devices": []
+    },
+    {
+      "Name": "CPU",
+      "Icon": "assets/actions/cpu.svg",
+      "PropertyInspectorPath": "property-inspector/metric/index.html",
+      "state": 0,
+      "States": [
+        {
+          "Name": "CPU",
+          "Image": "assets/actions/cpu.svg"
+        }
+      ],
+      "Tooltip": "CPU usage % across the cluster (ring gauge, ~30 s instant rate)",
+      "UUID": "com.algios.ulanzideck.kubedeck.metric.cpu",
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ],
+      "Devices": []
+    },
+    {
+      "Name": "RAM",
+      "Icon": "assets/actions/ram.svg",
+      "PropertyInspectorPath": "property-inspector/metric/index.html",
+      "state": 0,
+      "States": [
+        {
+          "Name": "RAM",
+          "Image": "assets/actions/ram.svg"
+        }
+      ],
+      "Tooltip": "Memory usage % across all nodes",
+      "UUID": "com.algios.ulanzideck.kubedeck.metric.ram",
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ],
+      "Devices": []
+    },
+    {
+      "Name": "Storage",
+      "Icon": "assets/actions/disk.svg",
+      "PropertyInspectorPath": "property-inspector/metric/index.html",
+      "state": 0,
+      "States": [
+        {
+          "Name": "Storage",
+          "Image": "assets/actions/disk.svg"
+        }
+      ],
+      "Tooltip": "Storage usage % (root filesystem, weighted across nodes)",
+      "UUID": "com.algios.ulanzideck.kubedeck.metric.disk",
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ],
+      "Devices": []
+    },
+    {
+      "Name": "Nodes",
+      "Icon": "assets/actions/nodes.svg",
+      "PropertyInspectorPath": "property-inspector/metric/index.html",
+      "state": 0,
+      "States": [
+        {
+          "Name": "Nodes",
+          "Image": "assets/actions/nodes.svg"
+        }
+      ],
+      "Tooltip": "Nodes running (Ready / total)",
+      "UUID": "com.algios.ulanzideck.kubedeck.metric.nodes",
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ],
+      "Devices": []
+    },
+    {
+      "Name": "Pods",
+      "Icon": "assets/actions/pods.svg",
+      "PropertyInspectorPath": "property-inspector/metric/index.html",
+      "state": 0,
+      "States": [
+        {
+          "Name": "Pods",
+          "Image": "assets/actions/pods.svg"
+        }
+      ],
+      "Tooltip": "Active pods running right now (phase Running)",
+      "UUID": "com.algios.ulanzideck.kubedeck.metric.pods",
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ],
+      "Devices": []
+    },
+    {
+      "Name": "Restart Deployment",
+      "Icon": "assets/actions/restart.svg",
+      "PropertyInspectorPath": "property-inspector/restart/index.html",
+      "state": 0,
+      "States": [
+        {
+          "Name": "Restart",
+          "Image": "assets/actions/restart.svg"
+        }
+      ],
+      "Tooltip": "Rollout restart a Deployment (hold to confirm)",
+      "UUID": "com.algios.ulanzideck.kubedeck.restartdeployment",
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ],
+      "Devices": []
+    },
+    {
+      "Name": "Scale Deployment",
+      "Icon": "assets/actions/scale.svg",
+      "PropertyInspectorPath": "property-inspector/scale/index.html",
+      "state": 0,
+      "States": [
+        {
+          "Name": "Scale",
+          "Image": "assets/actions/scale.svg"
+        }
+      ],
+      "Tooltip": "Scale a Deployment up, down or to fixed replicas",
+      "UUID": "com.algios.ulanzideck.kubedeck.scaledeployment",
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ],
+      "Devices": []
+    },
+    {
+      "Name": "CronJob",
+      "Icon": "assets/actions/cronjob.svg",
+      "PropertyInspectorPath": "property-inspector/cronjob/index.html",
+      "state": 0,
+      "States": [
+        {
+          "Name": "CronJob",
+          "Image": "assets/actions/cronjob.svg"
+        }
+      ],
+      "Tooltip": "Suspend/resume a CronJob, or hold to run it now",
+      "UUID": "com.algios.ulanzideck.kubedeck.cronjob",
+      "SupportedInMultiActions": false,
+      "Controllers": [
+        "Keypad"
+      ],
+      "Devices": []
+    }
+  ],
+  "OS": [
+    {
+      "Platform": "mac",
+      "MinimumVersion": "11.0"
+    },
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Software": {
+    "MinVersion": "2.1.4"
+  }
+}

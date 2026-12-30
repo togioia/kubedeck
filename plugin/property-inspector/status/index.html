@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>KubeDeck — Cluster Status</title>
+  <link rel="stylesheet" href="../../libs/css/uspi.css" />
+  <script src="../../libs/js/constants.js"></script>
+  <script src="../../libs/js/eventEmitter.js"></script>
+  <script src="../../libs/js/timers.js"></script>
+  <script src="../../libs/js/utils.js"></script>
+  <script src="../../libs/js/ulanziApi.js"></script>
+</head>
+<body>
+  <div class="uspi-wrapper">
+    <form id="property-inspector" data-action="com.algios.ulanzideck.kubedeck.clusterstatus">
+      <div class="uspi-item">
+        <div class="uspi-item-label">Kubeconfig</div>
+        <input class="uspi-item-value" type="text" name="kubeconfig" placeholder="Default ($KUBECONFIG or ~/.kube/config)" spellcheck="false" autocomplete="off" />
+      </div>
+      <div class="uspi-item">
+        <div class="uspi-item-label">Context</div>
+        <input class="uspi-item-value" type="text" name="context" placeholder="Current context" spellcheck="false" autocomplete="off" />
+      </div>
+      <div class="uspi-item">
+        <div class="uspi-item-label">Layout</div>
+        <select class="uspi-item-value" name="layout">
+          <option value="auto">Auto (detect wide key)</option>
+          <option value="square">Square key</option>
+          <option value="wide">Wide key</option>
+        </select>
+      </div>
+      <div class="uspi-item">
+        <div class="uspi-item-label">Refresh (s)</div>
+        <input class="uspi-item-value" type="number" name="refreshSeconds" min="5" max="300" step="1" placeholder="15" />
+      </div>
+      <div class="uspi-item" style="display:block;font-size:12px;line-height:1.5;opacity:.8;">
+        Leave Kubeconfig and Context empty to use this computer's default kubeconfig.
+        Refresh: 15 s by default (5–300 s). Tap the key to refresh immediately.
+        <div id="save-status" style="margin-top:6px;opacity:.7;"></div>
+      </div>
+    </form>
+  </div>
+  <script src="../common.js"></script>
+</body>
+</html>

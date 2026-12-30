@@ -1,0 +1,47 @@
+{
+  "Name": "KubeDeck",
+  "Description": "Kubernetes and k3s control for your deck: live CPU/RAM/storage/nodes/pods tiles, cluster health, rollout restarts, scaling and CronJobs.",
+  "Actions": [
+    {
+      "Name": "Cluster Status",
+      "Tooltip": "Live cluster health card: nodes, pods, issues and warnings"
+    },
+    {
+      "Name": "Cluster Dashboard",
+      "Tooltip": "Kubernetes logo with CPU %, RAM %, Storage % and nodes Ready/total"
+    },
+    {
+      "Name": "CPU",
+      "Tooltip": "CPU usage % across the cluster (ring gauge, ~30 s instant rate)"
+    },
+    {
+      "Name": "RAM",
+      "Tooltip": "Memory usage % across all nodes"
+    },
+    {
+      "Name": "Storage",
+      "Tooltip": "Storage usage % (root filesystem, weighted across nodes)"
+    },
+    {
+      "Name": "Nodes",
+      "Tooltip": "Nodes running (Ready / total)"
+    },
+    {
+      "Name": "Pods",
+      "Tooltip": "Active pods running right now (phase Running)"
+    },
+    {
+      "Name": "Restart Deployment",
+      "Tooltip": "Rollout restart a Deployment (hold to confirm)"
+    },
+    {
+      "Name": "Scale Deployment",
+      "Tooltip": "Scale a Deployment up, down or to fixed replicas"
+    },
+    {
+      "Name": "CronJob",
+      "Tooltip": "Suspend/resume a CronJob, or hold to run it now"
+    }
+  ],
+  "Localization": {}
+}
