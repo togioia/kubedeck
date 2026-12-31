@@ -161,7 +161,7 @@ export class KubeClient {
     const auth = await this.authContext();
     const headers: Record<string, string> = {
       Accept: 'application/json',
-      'User-Agent': 'kubedeck/0.4.0',
+      'User-Agent': 'kubedeck/0.5.0',
       ...auth.headers,
       ...(options.headers ?? {}),
     };

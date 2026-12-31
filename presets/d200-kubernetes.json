@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "name": "KubeDeck D200",
+  "description": "Recommended Kubernetes page for an Ulanzi D200 / D200X: logo, CPU, RAM, Storage, active Pods and nodes Ready/total on the wide key.",
+  "pluginId": "com.algios.ulanzideck.kubedeck",
+  "deviceModels": ["Ulanzi D200", "Ulanzi D200X"],
+  "page": {
+    "name": "Kubernetes",
+    "keys": {
+      "0": { "type": "back" },
+      "1": {
+        "type": "logo",
+        "icon": "simple-icons:kubernetes",
+        "label": "Kubernetes",
+        "background": { "r": 50, "g": 108, "b": 229 },
+        "textSize": 22
+      },
+      "2": { "type": "plugin", "action": "com.algios.ulanzideck.kubedeck.metric.cpu", "settings": {} },
+      "3": { "type": "plugin", "action": "com.algios.ulanzideck.kubedeck.metric.ram", "settings": {} },
+      "4": { "type": "plugin", "action": "com.algios.ulanzideck.kubedeck.metric.disk", "settings": {} },
+      "5": { "type": "plugin", "action": "com.algios.ulanzideck.kubedeck.metric.pods", "settings": {} },
+      "13": { "type": "plugin", "action": "com.algios.ulanzideck.kubedeck.metric.nodes", "settings": {} }
+    }
+  }
+}

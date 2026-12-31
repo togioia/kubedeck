@@ -54,6 +54,7 @@ test('built plugin speaks Ulanzi protocol end to end against a fake host and fak
   execFileSync(process.execPath, [path.join(root, 'scripts/build.mjs')], { cwd: root, stdio: 'pipe' });
 
   const patches: Array<{ path: string; body: any }> = [];
+  const promQueries: string[] = [];
   const kube = http.createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -86,6 +87,7 @@ test('built plugin speaks Ulanzi protocol end to end against a fake host and fak
         } else payload = { metadata: { name: 'api' } };
       } else if (url.pathname === '/api/v1/namespaces/monitoring/services/monitoring-kube-prometheus-prometheus:9090/proxy/api/v1/query') {
         const query = url.searchParams.get('query') ?? '';
+        promQueries.push(query);
         let value = '0';
         if (query.includes('node_cpu_seconds_total')) value = '34.2';
         else if (query.includes('node_memory_MemAvailable_bytes')) value = '58.4';
@@ -150,6 +152,17 @@ test('built plugin speaks Ulanzi protocol end to end against a fake host and fak
     throw new Error(`state for ${actionid} not matched. Last SVG: ${last.slice(0, 300)}\nlogs:\n${logs.slice(-2000)}`);
   }
 
+  async function waitForHost(predicate: (message: HostMessage) => boolean, timeoutMs = 6000): Promise<any> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      for (let i = received.length - 1; i >= 0; i -= 1) {
+        if (predicate(received[i])) return received[i];
+      }
+      await sleep(30);
+    }
+    throw new Error(`expected host message not received\nlogs:\n${logs.slice(-2000)}`);
+  }
+
   try {
     // Wait for plugin connection and registration.
     const deadline = Date.now() + 5000;
@@ -172,7 +185,7 @@ test('built plugin speaks Ulanzi protocol end to end against a fake host and fak
     assert.ok(wide.includes('All nodes Ready'));
 
     // 1b) Cluster Dashboard: K8s logo + CPU / RAM / Storage % + nodes 2/2, wide key detected as 3_2.
-    send(host, { cmd: 'add', uuid: DASHBOARD, actionid: 'dash-1', key: '3_2', device: 'D200', controller: 'Keypad', param: { kubeconfig } });
+    send(host, { cmd: 'add', uuid: DASHBOARD, actionid: 'dash-1', key: '3_2', device: 'D200', controller: 'Keypad', param: { kubeconfig, refreshSeconds: 30 } });
     const dash = await waitForState(
       'dash-1',
       (svg) =>
@@ -187,23 +200,39 @@ test('built plugin speaks Ulanzi protocol end to end against a fake host and fak
     assert.ok(dash.includes('fill="url(#k8sblue)"'));
 
     // 1c) One metric per key: CPU, RAM, Disk on square keys, Nodes on the wide key (3_2).
-    send(host, { cmd: 'add', uuid: METRIC_CPU, actionid: 'cpu-1', key: '0_2', device: 'D200', controller: 'Keypad', param: { kubeconfig } });
+    send(host, { cmd: 'add', uuid: METRIC_CPU, actionid: 'cpu-1', key: '0_2', device: 'D200', controller: 'Keypad', param: { kubeconfig, refreshSeconds: 30 } });
     const cpuTile = await waitForState('cpu-1', (svg) => svg.includes('CPU') && svg.includes('34%') && svg.includes('width="196"'));
     assert.ok(cpuTile.includes('#38bdf8'));
-    send(host, { cmd: 'add', uuid: METRIC_RAM, actionid: 'ram-1', key: '0_3', device: 'D200', controller: 'Keypad', param: { kubeconfig } });
+    send(host, { cmd: 'add', uuid: METRIC_RAM, actionid: 'ram-1', key: '0_3', device: 'D200', controller: 'Keypad', param: { kubeconfig, refreshSeconds: 30 } });
     const ramTile = await waitForState('ram-1', (svg) => svg.includes('RAM') && svg.includes('58%') && svg.includes('width="196"'));
     assert.ok(ramTile.includes('#a78bfa'));
-    send(host, { cmd: 'add', uuid: METRIC_DISK, actionid: 'disk-1', key: '0_4', device: 'D200', controller: 'Keypad', param: { kubeconfig } });
+    send(host, { cmd: 'add', uuid: METRIC_DISK, actionid: 'disk-1', key: '0_4', device: 'D200', controller: 'Keypad', param: { kubeconfig, refreshSeconds: 30 } });
     const diskTile = await waitForState('disk-1', (svg) => svg.includes('STORAGE') && svg.includes('42%') && svg.includes('width="196"'));
     assert.ok(diskTile.includes('#fb923c'));
-    send(host, { cmd: 'add', uuid: METRIC_NODES, actionid: 'nodes-1', key: '3_2', device: 'D200', controller: 'Keypad', param: { kubeconfig } });
+    send(host, { cmd: 'add', uuid: METRIC_NODES, actionid: 'nodes-1', key: '3_2', device: 'D200', controller: 'Keypad', param: { kubeconfig, refreshSeconds: 30 } });
     const nodesTile = await waitForState('nodes-1', (svg) => svg.includes('NODI RUNNING') && svg.includes('2/2') && svg.includes('width="452"'));
     assert.ok(nodesTile.includes('2 nodi su 2 sono Ready'));
     assert.ok(nodesTile.includes('#34d399'));
-    send(host, { cmd: 'add', uuid: METRIC_PODS, actionid: 'pods-1', key: '0_5', device: 'D200', controller: 'Keypad', param: { kubeconfig } });
+    send(host, { cmd: 'add', uuid: METRIC_PODS, actionid: 'pods-1', key: '0_5', device: 'D200', controller: 'Keypad', param: { kubeconfig, refreshSeconds: 30 } });
     const podsTile = await waitForState('pods-1', (svg) => svg.includes('POD ATTIVI') && svg.includes('12') && svg.includes('width="196"'));
     assert.ok(podsTile.includes('in esecuzione ora'));
     assert.ok(podsTile.includes('#f472b6'));
+    assert.equal(promQueries.length, 4, 'all metric tiles share one set of Prometheus queries');
+
+    // 1d) Property inspector protocol: contexts and read-only connection test.
+    send(host, { cmd: 'sendToPlugin', uuid: STATUS, key: '0_7', actionid: 'status-square', payload: { cmd: 'contexts', kubeconfig } });
+    const contextsReply = await waitForHost((m) => m.cmd === 'sendToPropertyInspector' && (m as any).payload?.cmd === 'contexts');
+    assert.equal((contextsReply as any).payload.ok, true);
+    assert.deepEqual((contextsReply as any).payload.contexts, ['test']);
+    assert.equal((contextsReply as any).payload.current, 'test');
+
+    send(host, { cmd: 'sendToPlugin', uuid: STATUS, key: '0_7', actionid: 'status-square', payload: { cmd: 'test', kubeconfig, context: '', promNamespace: '', promService: '', promPort: '' } });
+    const testReply = await waitForHost((m) => m.cmd === 'sendToPropertyInspector' && (m as any).payload?.cmd === 'test-result');
+    const testPayload = (testReply as any).payload;
+    assert.equal(testPayload.ok, true, JSON.stringify(testPayload));
+    assert.equal(testPayload.steps.length, 3);
+    assert.equal(testPayload.metrics.length, 4);
+    assert.ok(testPayload.metrics.every((metric: any) => metric.ok));
 
     // 2) Scale: idle card, then run -> optimistic update and result card.
     send(host, { cmd: 'add', uuid: SCALE, actionid: 'scale-1', key: '0_8', device: 'D200', controller: 'Keypad', param: { kubeconfig, deployment: 'web', mode: 'up', step: 1 } });

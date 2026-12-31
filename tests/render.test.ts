@@ -201,6 +201,13 @@ test('renderMetricTile: one metric per key, square ring gauge and wide nodes car
   const podsWide = renderMetricTile({ metric: 'pods', data, wide: true });
   assert.ok(podsWide.includes('POD ATTIVI') && podsWide.includes('42') && podsWide.includes('width="452"'));
 
+  const staleRam = renderMetricTile({ metric: 'ram', data: { ...data, stale: { ram: true } }, wide: false });
+  assert.ok(staleRam.includes('58%'));
+  assert.ok(staleRam.includes('non aggiornato'));
+  const staleNodes = renderMetricTile({ metric: 'nodes', data: { ...data, stale: { nodes: true } }, wide: true });
+  assert.ok(staleNodes.includes('3/3'));
+  assert.ok(staleNodes.includes('non aggiornato'));
+
   const offline = renderMetricTile({
     metric: 'cpu',
     data: { ...data, ok: false, metrics: { cpuPercent: null, ramPercent: null, diskPercent: null, podsRunning: null, nodes: { ready: 0, total: 0 } }, errors: ['offline'] },

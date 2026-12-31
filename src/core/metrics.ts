@@ -38,6 +38,8 @@ export interface DashboardMetrics {
     kubeconfig: string;
   };
   errors: string[];
+  /** Metrics kept from an earlier successful read because the latest fetch could not refresh them. */
+  stale?: Partial<Record<'cpu' | 'ram' | 'disk' | 'pods' | 'nodes', boolean>>;
 }
 
 export const DEFAULT_PROMETHEUS: Required<PrometheusOptions> = {
@@ -59,8 +61,12 @@ export const PROMETHEUS_QUERIES = {
   ram: '100 * (1 - sum(node_memory_MemAvailable_bytes) / sum(node_memory_MemTotal_bytes))',
   /** Root filesystem usage, weighted by size across all nodes. */
   disk: '100 * (1 - sum(node_filesystem_avail_bytes{mountpoint="/"}) / sum(node_filesystem_size_bytes{mountpoint="/"}))',
-  /** Number of pods in Running phase right now (0 when there are none). */
-  pods: 'count(kube_pod_status_phase{phase="Running"} == 1) or vector(0)',
+  /**
+   * Number of pods in Running phase right now.
+   * The second branch returns 0 when kube-state-metrics is present but no pod is Running;
+   * if kube-state-metrics is missing entirely the query is empty (metric unavailable, not 0).
+   */
+  pods: 'count(kube_pod_status_phase{phase="Running"} == 1) or (count(kube_pod_status_phase) * 0)',
 } as const;
 
 interface PrometheusResponse {
@@ -132,6 +138,51 @@ export async function queryPrometheusCount(
   const value = parsePrometheusNumber(payload);
   if (value < 0) throw new Error(`valore Prometheus negativo: ${value}`);
   return Math.round(value);
+}
+
+/**
+ * Merge a fresh (possibly partial) metrics result with the last good one.
+ * A metric that is missing in `next` keeps its previous value and is marked stale.
+ * Zero is a valid value and is never overwritten by an older value.
+ */
+export function mergeDashboardMetrics(
+  previous: DashboardMetrics | undefined,
+  next: DashboardMetrics,
+): DashboardMetrics {
+  if (!previous) return next;
+  const metrics = {
+    ...next.metrics,
+    nodes: { ...next.metrics.nodes },
+  };
+  const stale: NonNullable<DashboardMetrics['stale']> = {};
+  if (next.metrics.cpuPercent === null && previous.metrics.cpuPercent !== null) {
+    metrics.cpuPercent = previous.metrics.cpuPercent;
+    stale.cpu = true;
+  }
+  if (next.metrics.ramPercent === null && previous.metrics.ramPercent !== null) {
+    metrics.ramPercent = previous.metrics.ramPercent;
+    stale.ram = true;
+  }
+  if (next.metrics.diskPercent === null && previous.metrics.diskPercent !== null) {
+    metrics.diskPercent = previous.metrics.diskPercent;
+    stale.disk = true;
+  }
+  if (next.metrics.podsRunning === null && previous.metrics.podsRunning !== null) {
+    metrics.podsRunning = previous.metrics.podsRunning;
+    stale.pods = true;
+  }
+  if (next.metrics.nodes.total === 0 && previous.metrics.nodes.total > 0) {
+    metrics.nodes = { ...previous.metrics.nodes };
+    stale.nodes = true;
+  }
+  const merged: DashboardMetrics = {
+    ...next,
+    cluster: next.cluster ?? previous.cluster,
+    metrics,
+  };
+  if (Object.keys(stale).length > 0) merged.stale = stale;
+  else delete merged.stale;
+  return merged;
 }
 
 function isNodeReady(node: KubeNode): boolean {

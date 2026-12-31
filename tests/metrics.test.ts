@@ -9,6 +9,7 @@ import {
   DEFAULT_PROMETHEUS,
   PROMETHEUS_QUERIES,
   getDashboardMetrics,
+  mergeDashboardMetrics,
   parsePrometheusNumber,
   parsePrometheusScalar,
   queryPrometheus,
@@ -208,6 +209,48 @@ test('queryPrometheus rejects empty results', async () => {
       await assert.rejects(() => queryPrometheus(client, PROMETHEUS_QUERIES.cpu), /nessun dato/);
     },
   );
+});
+
+
+test('mergeDashboardMetrics keeps last good values and marks only missing metrics stale', () => {
+  const previous = {
+    ok: true,
+    timestamp: '2026-01-01T10:00:00.000Z',
+    refreshSeconds: 2,
+    cluster: { context: 'demo', clusterName: 'demo', server: 'https://k8s.example.test:6443', version: 'v1.30.0+k3s1', distribution: 'k3s' as const },
+    metrics: { cpuPercent: 34.2, ramPercent: 57.6, diskPercent: 41.7, podsRunning: 27, nodes: { ready: 3, total: 3 } },
+    source: { prometheus: 'monitoring/prom:9090', kubeconfig: '~/.kube/config' },
+    errors: [],
+  };
+  const next = {
+    ...previous,
+    ok: false,
+    cluster: null,
+    metrics: { cpuPercent: null, ramPercent: 60, diskPercent: null, podsRunning: null, nodes: { ready: 0, total: 0 } },
+    errors: ['RAM? no: partial failure'],
+  };
+  const merged = mergeDashboardMetrics(previous, next);
+  assert.equal(merged.ok, false);
+  assert.equal(merged.cluster?.context, 'demo');
+  assert.equal(merged.metrics.cpuPercent, 34.2);
+  assert.equal(merged.metrics.ramPercent, 60, 'fresh value replaces old');
+  assert.equal(merged.metrics.diskPercent, 41.7);
+  assert.equal(merged.metrics.podsRunning, 27);
+  assert.deepEqual(merged.metrics.nodes, { ready: 3, total: 3 });
+  assert.deepEqual(Object.keys(merged.stale ?? {}).sort(), ['cpu', 'disk', 'nodes', 'pods']);
+  assert.ok(Object.values(merged.stale ?? {}).every(Boolean));
+
+  const zeroes = {
+    ...previous,
+    ok: true,
+    metrics: { cpuPercent: 0, ramPercent: 0, diskPercent: 0, podsRunning: 0, nodes: { ready: 0, total: 3 } },
+    errors: [],
+  };
+  const zeroMerged = mergeDashboardMetrics(previous, zeroes);
+  assert.equal(zeroMerged.metrics.cpuPercent, 0);
+  assert.equal(zeroMerged.metrics.podsRunning, 0);
+  assert.deepEqual(zeroMerged.metrics.nodes, { ready: 0, total: 3 });
+  assert.equal(zeroMerged.stale, undefined, 'zero is a valid value, not stale');
 });
 
 test('dashboard page contains the Kubernetes logo and the four metrics', async () => {

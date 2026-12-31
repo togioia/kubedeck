@@ -548,8 +548,9 @@ export function renderDashboardCard(options: DashboardCardOptions): string {
       }
     }
     parts.push(`<line x1="20" y1="138" x2="436" y2="138" stroke="${COLOR.stroke}" stroke-width="1"/>`);
+    const dashboardStale = Boolean(data.stale && Object.values(data.stale).some(Boolean));
     parts.push(
-      `<text x="20" y="163" font-family="${FONT}" font-size="9.5" fill="${COLOR.dim}">CPU · RAM · storage: Prometheus · nodes: Kubernetes API</text>`,
+      `<text x="20" y="163" font-family="${FONT}" font-size="9.5" fill="${dashboardStale ? '#fbbf24' : COLOR.dim}">${dashboardStale ? 'non aggiornato · ultimo dato valido' : 'CPU · RAM · storage: Prometheus · nodes: Kubernetes API'}</text>`,
     );
     parts.push(
       `<text x="436" y="163" text-anchor="end" font-family="${FONT}" font-size="9.5" fill="${COLOR.dim}">updated ${time}</text>`,
@@ -704,6 +705,7 @@ export function renderMetricTile(options: MetricTileOptions): string {
   const display = metricDisplay(metric, data);
   const color = display.color;
   const time = clockTime(now);
+  const stale = Boolean(data.stale?.[metric]);
 
   if (metric === 'pods') {
     if (wide) {
@@ -723,7 +725,7 @@ export function renderMetricTile(options: MetricTileOptions): string {
         `<text x="164" y="110" font-family="${FONT}" font-size="13" fill="${COLOR.muted}">${escapeXml(meta.wideDescription)}</text>`,
       );
       parts.push(
-        `<text x="164" y="170" font-family="${FONT}" font-size="10" fill="${COLOR.dim}">aggiornato ${time}</text>`,
+        `<text x="164" y="170" font-family="${FONT}" font-size="10" fill="${stale ? '#fbbf24' : COLOR.dim}">${stale ? 'non aggiornato · dati precedenti' : `aggiornato ${time}`}</text>`,
       );
       parts.push('</svg>');
       return parts.join('');
@@ -741,7 +743,7 @@ export function renderMetricTile(options: MetricTileOptions): string {
       `<text x="98" y="${(104 + valueSize * 0.35).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="${valueSize}" font-weight="800" fill="${display.available ? COLOR.text : COLOR.dim}">${escapeXml(display.text)}</text>`,
     );
     parts.push(
-      `<text x="98" y="178" text-anchor="middle" font-family="${FONT}" font-size="10.5" fill="${COLOR.dim}">${escapeXml(meta.squareSub)}</text>`,
+      `<text x="98" y="178" text-anchor="middle" font-family="${FONT}" font-size="10.5" fill="${stale ? '#fbbf24' : COLOR.dim}">${escapeXml(stale ? 'non aggiornato' : meta.squareSub)}</text>`,
     );
     parts.push('</svg>');
     return parts.join('');
@@ -789,7 +791,7 @@ export function renderMetricTile(options: MetricTileOptions): string {
     }
 
     parts.push(
-      `<text x="164" y="170" font-family="${FONT}" font-size="10" fill="${COLOR.dim}">aggiornato ${time}</text>`,
+      `<text x="164" y="170" font-family="${FONT}" font-size="10" fill="${stale ? '#fbbf24' : COLOR.dim}">${stale ? 'non aggiornato · dati precedenti' : `aggiornato ${time}`}</text>`,
     );
     parts.push('</svg>');
     return parts.join('');
@@ -808,7 +810,7 @@ export function renderMetricTile(options: MetricTileOptions): string {
     `<text x="98" y="${(103 + valueSize * 0.35).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="${valueSize}" font-weight="800" fill="${metric === 'nodes' ? color : display.available ? COLOR.text : COLOR.dim}">${escapeXml(display.text)}</text>`,
   );
   parts.push(
-    `<text x="98" y="178" text-anchor="middle" font-family="${FONT}" font-size="10.5" fill="${COLOR.dim}">${escapeXml(meta.squareSub)}</text>`,
+    `<text x="98" y="178" text-anchor="middle" font-family="${FONT}" font-size="10.5" fill="${stale ? '#fbbf24' : COLOR.dim}">${escapeXml(stale ? 'non aggiornato' : meta.squareSub)}</text>`,
   );
   parts.push('</svg>');
   return parts.join('');

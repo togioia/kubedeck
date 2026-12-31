@@ -2,6 +2,23 @@
 
 All notable changes to KubeDeck are documented here.
 
+## [0.5.0] — 2026-12-31
+
+### Added
+
+- **D200 preset & `npm run setup:d200`:** creates the recommended **Kubernetes** page through Taurilanzi MCP (Back, logo, CPU, RAM, Storage, Pods, wide Nodes), with `--dry-run`, `--home-slot`, `--render`, conflict-safe `--replace` (timestamped backup) and idempotent re-runs.
+- **Test connection** in every property inspector: read-only checks for kubeconfig/context, Kubernetes API access and each Prometheus metric.
+- **Context picker** populated from the kubeconfig (with `Current context` default).
+- Shared `MetricsGroup` poller in the plugin: one request at a time per configuration, watchers joined into a single cycle, polling stops when tiles are hidden.
+- Stale metric handling: last good values stay visible with a `non aggiornato` warning; `0`, `—` and stale values are now distinct.
+- Diagnostics core module and new tests (`diagnostics.test.ts`, `setup-d200.test.ts`), plus smoke coverage for contexts/test protocol and shared metrics polling.
+
+### Changed
+
+- Pods query now distinguishes a real zero from missing kube-state-metrics: `count(kube_pod_status_phase{phase="Running"} == 1) or (count(kube_pod_status_phase) * 0)`.
+- `npm run package` now builds before packaging.
+- Fixed `User-Agent` version; aligned `package-lock.json` version/license.
+
 ## [0.4.0] — 2026-12-31
 
 ### Added

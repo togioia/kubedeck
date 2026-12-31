@@ -15,7 +15,14 @@ import {
   triggerCronJob,
   type ClusterSummary,
 } from '../core/operations.js';
-import { getDashboardMetrics, type DashboardMetrics } from '../core/metrics.js';
+import {
+  DASHBOARD_REFRESH_SECONDS,
+  getDashboardMetrics,
+  mergeDashboardMetrics,
+  type DashboardMetrics,
+} from '../core/metrics.js';
+import { testConnection } from '../core/diagnostics.js';
+import { listKubeconfigContexts } from '../core/kubeconfig.js';
 import {
   clipText,
   renderActionCard,
@@ -175,12 +182,115 @@ function formatHold(ms: number): string {
   return `${Number.isInteger(seconds) ? seconds.toFixed(0) : seconds.toFixed(1)}s`;
 }
 
-// One shared fetch feeds all metric tiles of the current page (CPU, RAM, disk, nodes),
-// so opening the Kubernetes page sends a single set of Prometheus queries.
-const METRICS_CACHE_TTL_MS = 1_200;
-const metricsCache = new Map<string, { at: number; promise: Promise<DashboardMetrics> }>();
+// One shared poller per configuration feeds all metric tiles of the current page
+// (CPU, RAM, Storage, Nodes, Pods, Dashboard): one request at a time, no overlapping
+// fetches, and polling stops when every tile of that configuration is hidden.
+interface MetricsWatcher {
+  refreshSeconds(): number;
+  applyMetrics(data: DashboardMetrics): void;
+}
 
-function sharedDashboardMetrics(settings: DashboardSettings): Promise<DashboardMetrics> {
+class MetricsGroup {
+  private readonly watchers = new Set<MetricsWatcher>();
+  private timer?: NodeJS.Timeout;
+  private inflight: Promise<DashboardMetrics> | null = null;
+  private last?: DashboardMetrics;
+  private intervalMs = 0;
+
+  constructor(
+    readonly key: string,
+    private readonly settings: DashboardSettings,
+  ) {}
+
+  subscribe(watcher: MetricsWatcher): void {
+    const wasEmpty = this.watchers.size === 0;
+    this.watchers.add(watcher);
+    this.reschedule();
+    if (this.last) {
+      watcher.applyMetrics(this.last);
+    } else if (wasEmpty || !this.inflight) {
+      void this.refresh();
+    }
+  }
+
+  unsubscribe(watcher: MetricsWatcher): void {
+    if (!this.watchers.delete(watcher)) return;
+    if (this.watchers.size === 0) {
+      this.stop();
+      this.last = undefined;
+      if (metricsGroups.get(this.key) === this) metricsGroups.delete(this.key);
+    } else {
+      this.reschedule();
+    }
+  }
+
+  refresh(): Promise<DashboardMetrics> {
+    if (this.inflight) return this.inflight;
+    const settings = this.settings;
+    const request = getDashboardMetrics(
+      { kubeconfig: settings.kubeconfig || undefined, context: settings.context || undefined },
+      {
+        namespace: settings.promNamespace || undefined,
+        service: settings.promService || undefined,
+        port: settings.promPort || undefined,
+      },
+    )
+      .then((data) => {
+        const merged = mergeDashboardMetrics(this.last, data);
+        this.last = merged;
+        for (const watcher of [...this.watchers]) watcher.applyMetrics(merged);
+        return merged;
+      })
+      .catch((error) => {
+        log('metrics refresh failed:', errorMessage(error));
+        const fallback: DashboardMetrics = {
+          ok: false,
+          timestamp: new Date().toISOString(),
+          refreshSeconds: DASHBOARD_REFRESH_SECONDS,
+          cluster: this.last?.cluster ?? null,
+          metrics: { cpuPercent: null, ramPercent: null, diskPercent: null, podsRunning: null, nodes: { ready: 0, total: 0 } },
+          source: { prometheus: '', kubeconfig: '' },
+          errors: [errorMessage(error)],
+        };
+        const merged = mergeDashboardMetrics(this.last, fallback);
+        this.last = merged;
+        for (const watcher of [...this.watchers]) watcher.applyMetrics(merged);
+        return merged;
+      })
+      .finally(() => {
+        this.inflight = null;
+      });
+    this.inflight = request;
+    return request;
+  }
+
+  private reschedule(): void {
+    if (this.watchers.size === 0) {
+      this.stop();
+      return;
+    }
+    const minSeconds = Math.min(...[...this.watchers].map((watcher) => watcher.refreshSeconds()));
+    const intervalMs = Math.max(2_000, Math.round(minSeconds * 1000));
+    if (this.timer && intervalMs === this.intervalMs) return;
+    if (this.timer) clearInterval(this.timer);
+    this.intervalMs = intervalMs;
+    this.timer = setInterval(() => {
+      if (this.watchers.size > 0) void this.refresh();
+      else this.stop();
+    }, intervalMs);
+    this.timer.unref?.();
+  }
+
+  private stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = undefined;
+    this.intervalMs = 0;
+  }
+}
+
+const metricsGroups = new Map<string, MetricsGroup>();
+
+function metricsGroupFor(settings: DashboardSettings): MetricsGroup {
   const key = [
     settings.kubeconfig,
     settings.context,
@@ -188,18 +298,12 @@ function sharedDashboardMetrics(settings: DashboardSettings): Promise<DashboardM
     settings.promService,
     settings.promPort,
   ].join('|');
-  const hit = metricsCache.get(key);
-  if (hit && Date.now() - hit.at < METRICS_CACHE_TTL_MS) return hit.promise;
-  const promise = getDashboardMetrics(
-    { kubeconfig: settings.kubeconfig || undefined, context: settings.context || undefined },
-    {
-      namespace: settings.promNamespace || undefined,
-      service: settings.promService || undefined,
-      port: settings.promPort || undefined,
-    },
-  );
-  metricsCache.set(key, { at: Date.now(), promise });
-  return promise;
+  let group = metricsGroups.get(key);
+  if (!group) {
+    group = new MetricsGroup(key, settings);
+    metricsGroups.set(key, group);
+  }
+  return group;
 }
 
 class DeckAction {
@@ -214,14 +318,14 @@ class DeckAction {
   private revertTimer?: NodeJS.Timeout;
   private transientTimer?: NodeJS.Timeout;
   private refreshing: Promise<void> | null = null;
-  private refreshingDashboard: Promise<void> | null = null;
+  private metricsGroup?: MetricsGroup;
   private busy = false;
   private downAt?: number;
   private lastSummary?: ClusterSummary;
   private lastDashboard?: DashboardMetrics;
 
-  private isPollingKind(): boolean {
-    return this.kind === 'status' || this.kind === 'dashboard' || isMetricKind(this.kind);
+  private isMetricsKind(): boolean {
+    return this.kind === 'dashboard' || isMetricKind(this.kind);
   }
 
   constructor(api: any, context: string, kind: ActionKind, key: string) {
@@ -235,8 +339,10 @@ class DeckAction {
   init(param: unknown): void {
     this.settings = normalizeSettings(this.kind, param);
     this.active = true;
-    if (this.isPollingKind()) {
+    if (this.kind === 'status') {
       this.startPolling();
+    } else if (this.isMetricsKind()) {
+      this.subscribeMetrics();
     } else {
       this.renderIdle();
     }
@@ -250,9 +356,10 @@ class DeckAction {
     if (this.kind === 'status') {
       this.lastSummary = undefined;
       this.startPolling();
-    } else if (this.kind === 'dashboard' || isMetricKind(this.kind)) {
+    } else if (this.isMetricsKind()) {
+      this.unsubscribeMetrics();
       this.lastDashboard = undefined;
-      this.startPolling();
+      this.subscribeMetrics();
     } else {
       this.renderIdle();
     }
@@ -261,15 +368,19 @@ class DeckAction {
   setActive(active: boolean): void {
     if (this.destroyed) return;
     this.active = active;
-    if (this.isPollingKind()) {
+    if (this.kind === 'status') {
       if (active) this.startPolling();
       else this.stopPolling();
+    } else if (this.isMetricsKind()) {
+      if (active) this.subscribeMetrics();
+      else this.unsubscribeMetrics();
     }
   }
 
   destroy(): void {
     this.destroyed = true;
     this.stopPolling();
+    this.unsubscribeMetrics();
     this.clearTransient();
     if (this.transientTimer) clearTimeout(this.transientTimer);
     if (this.revertTimer) clearTimeout(this.revertTimer);
@@ -283,8 +394,8 @@ class DeckAction {
     if (this.destroyed || this.busy) return;
     if (this.kind === 'status') {
       void this.refreshStatus(true);
-    } else if (this.kind === 'dashboard' || isMetricKind(this.kind)) {
-      void this.refreshMetrics(true);
+    } else if (this.isMetricsKind()) {
+      this.requestMetricsRefresh();
     } else if (this.kind === 'scale') {
       void this.performScale();
     } else if (this.kind === 'cronjob' && (this.settings as CronJobSettings).operation === 'toggle') {
@@ -321,44 +432,53 @@ class DeckAction {
 
   private startPolling(): void {
     this.stopPolling();
-    if (this.destroyed || !this.isPollingKind()) return;
+    if (this.destroyed || this.kind !== 'status') return;
     if (!this.active) return;
-    const settings = this.settings as PollingSettings;
+    const settings = this.settings as StatusSettings;
     this.pollTimer = setInterval(() => {
-      if (!this.active) return;
-      if (this.kind === 'status') void this.refreshStatus(false);
-      else if (this.kind === 'dashboard' || isMetricKind(this.kind)) void this.refreshMetrics(false);
+      if (this.active) void this.refreshStatus(false);
     }, settings.refreshSeconds * 1000);
     this.pollTimer.unref?.();
-    if (this.kind === 'status') void this.refreshStatus(false);
-    else if (this.kind === 'dashboard' || isMetricKind(this.kind)) void this.refreshMetrics(false);
+    void this.refreshStatus(false);
   }
 
-  private refreshMetrics(manual: boolean): Promise<void> {
-    if (this.destroyed) return Promise.resolve();
-    if (this.refreshingDashboard) return this.refreshingDashboard;
-    const settings = this.settings as DashboardSettings;
-    const promise = (async () => {
-      const data = await sharedDashboardMetrics(settings);
-      if (this.destroyed) return;
-      this.lastDashboard = data;
-      if (this.kind === 'dashboard') {
-        this.sendSvg(renderDashboardCard({ data, wide: this.isWide(), now: new Date() }));
-      } else if (isMetricKind(this.kind)) {
-        this.sendSvg(renderMetricTile({ metric: this.kind, data, wide: this.isWide(), now: new Date() }));
-      }
-      if (manual && data.errors.length > 0) {
+  // -------------------------------------------------------- shared metrics poll
+
+  refreshSeconds(): number {
+    return this.isMetricsKind() ? (this.settings as DashboardSettings).refreshSeconds : 2;
+  }
+
+  applyMetrics(data: DashboardMetrics): void {
+    if (this.destroyed) return;
+    this.lastDashboard = data;
+    if (this.kind === 'dashboard') {
+      this.sendSvg(renderDashboardCard({ data, wide: this.isWide(), now: new Date() }));
+    } else if (isMetricKind(this.kind)) {
+      this.sendSvg(renderMetricTile({ metric: this.kind, data, wide: this.isWide(), now: new Date() }));
+    }
+  }
+
+  private subscribeMetrics(): void {
+    if (this.destroyed || !this.active || !this.isMetricsKind() || this.metricsGroup) return;
+    const group = metricsGroupFor(this.settings as DashboardSettings);
+    this.metricsGroup = group;
+    group.subscribe(this);
+  }
+
+  private unsubscribeMetrics(): void {
+    if (!this.metricsGroup) return;
+    this.metricsGroup.unsubscribe(this);
+    this.metricsGroup = undefined;
+  }
+
+  private requestMetricsRefresh(): void {
+    if (!this.metricsGroup) this.subscribeMetrics();
+    if (!this.metricsGroup) return;
+    void this.metricsGroup.refresh().then((data) => {
+      if (!this.destroyed && data.errors.length > 0) {
         this.api.toast(`KubeDeck: ${clipText(data.errors[0], 90)}`);
       }
-    })()
-      .catch((error) => {
-        log('metrics refresh failed:', errorMessage(error));
-      })
-      .finally(() => {
-        this.refreshingDashboard = null;
-      });
-    this.refreshingDashboard = promise;
-    return promise;
+    });
   }
 
   private stopPolling(): void {
@@ -849,6 +969,55 @@ function main(): void {
   });
   api.on('keyup', (message: any) => {
     actions.get(message.context)?.onKeyUp();
+  });
+
+  async function handleInspectorRequest(message: any): Promise<void> {
+    const context = typeof message?.context === 'string' ? message.context : '';
+    if (!context) return;
+    const payload = (message.payload && typeof message.payload === 'object' ? message.payload : {}) as Record<string, unknown>;
+    if (payload.cmd === 'contexts') {
+      try {
+        const info = await listKubeconfigContexts(settingsText(payload.kubeconfig) || undefined);
+        api.sendToPropertyInspector(
+          { cmd: 'contexts', ok: true, contexts: info.contexts, current: info.currentContext ?? null },
+          context,
+        );
+      } catch (error) {
+        api.sendToPropertyInspector({ cmd: 'contexts', ok: false, contexts: [], error: errorMessage(error) }, context);
+      }
+      return;
+    }
+    if (payload.cmd === 'test') {
+      try {
+        const target = {
+          kubeconfig: settingsText(payload.kubeconfig) || undefined,
+          context: settingsText(payload.context) || undefined,
+        };
+        const withMetrics = Object.prototype.hasOwnProperty.call(payload, 'promService');
+        const result = await testConnection(
+          target,
+          withMetrics
+            ? {
+                prometheus: {
+                  namespace: settingsText(payload.promNamespace) || undefined,
+                  service: settingsText(payload.promService) || undefined,
+                  port: settingsInt(payload.promPort, 9090, 1, 65535),
+                },
+              }
+            : {},
+        );
+        api.sendToPropertyInspector({ cmd: 'test-result', ...result }, context);
+      } catch (error) {
+        api.sendToPropertyInspector(
+          { cmd: 'test-result', ok: false, steps: [], error: errorMessage(error) },
+          context,
+        );
+      }
+    }
+  }
+
+  api.on('sendToPlugin', (message: any) => {
+    void handleInspectorRequest(message);
   });
 
   api.on('connected', () => log('connected to deck host'));

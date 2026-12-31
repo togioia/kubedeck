@@ -26,7 +26,7 @@ Live CPU, RAM, storage, node and pod tiles on your deck. Rollout restarts, scali
 - **Operate without a terminal.** Hold-to-confirm rollout restarts, scale deployments up/down/set, suspend/resume CronJobs or run one immediately.
 - **Zero footprint in the cluster.** No agent, no DaemonSet, no CRD, no Helm chart. KubeDeck runs as a local Node process inside the deck host and talks to the Kubernetes API with your kubeconfig.
 - **Works with k3s and any Kubernetes.** kind, k3d, minikube, EKS, GKE, AKS, bare-metal — one plugin, generic `kubeconfig` resolution (`$KUBECONFIG`, `~/.kube/config`, or a per-key path).
-- **2-second refresh.** Metric tiles share a 1.2 s metrics cache; values are rounded integers and update within 2 s of each new Prometheus scrape.
+- **2-second refresh.** Metric tiles and the dashboard share one coalesced poller (one request in flight per configuration); values are rounded integers and update within 2 s of each new Prometheus scrape.
 - **Safe by default.** Restart Deployment and manual CronJob runs require holding the key (~0.7 s); Scale Deployment and CronJob suspend/resume act on tap. No credentials are stored in plugin settings; no telemetry.
 
 ## Actions
@@ -46,6 +46,10 @@ Live CPU, RAM, storage, node and pod tiles on your deck. Rollout restarts, scali
 
 Metric tiles and the Cluster Dashboard refresh every **2 s** by default (configurable 2–300 s in the property inspector). Cluster Status refreshes every 15 s (5–300 s). Empty fields fall back to the computer's default kubeconfig and current context; where a **Namespace** field applies, empty uses the context namespace, then `default`.
 
+**Test connection & context picker.** Every property inspector has a **Test connection** button that checks, read-only: kubeconfig/context resolution, Kubernetes API access, and (on metric/dashboard keys) each of the four Prometheus metrics. The **Context** field is populated from the kubeconfig, with `Current context` as the default option.
+
+**Metric states.** Tiles distinguish `0` (a measured zero, e.g. no Running pods), `--` (metric unavailable) and stale values: if a refresh fails, the last valid reading stays on the key with a visible `non aggiornato` warning instead of silently disappearing.
+
 ## Install
 
 ### Taurilanzi (macOS, Windows)
@@ -62,6 +66,22 @@ cp -R dist/com.algios.kubedeck.ulanziPlugin \
 ```
 
 On Windows use `%APPDATA%\com.taurilanzi.desktop\plugins` (or *Install plugin → from folder*). Restart Taurilanzi, open a key's settings and pick **KubeDeck → CPU / RAM / Storage / Nodes / Pods** or any other action.
+
+### One-command D200 page (preset)
+
+After the plugin is installed, the bundled preset builds the recommended **Kubernetes** page on a D200 / D200X: Back, Kubernetes logo, CPU, RAM, Storage, active Pods and the wide Nodes key. It uses the official [Taurilanzi MCP](https://github.com/fstechlabs/taurilanzi) endpoint, so enable the local MCP server in Taurilanzi's settings first.
+
+```bash
+npm run setup:d200 -- --dry-run        # show the plan, change nothing
+npm run setup:d200                     # create/verify the page in Taurilanzi
+npm run setup:d200 -- --home-slot 6    # also add a launcher in a free Home slot
+npm run setup:d200 -- --render preview.png
+npm run setup:d200 -- --replace        # keep a custom "Kubernetes" page as a backup and recreate the preset
+```
+
+- Preset file: [`presets/d200-kubernetes.json`](presets/d200-kubernetes.json). It contains no kubeconfig, cluster values or metrics; every key uses the user's default kubeconfig.
+- The script is idempotent: if the preset page already matches, it does nothing. If a custom page named `Kubernetes` exists, it refuses to overwrite it unless `--replace` is passed (the old page is renamed with a timestamped `(backup …)` suffix).
+- Requires Taurilanzi running with MCP enabled and the KubeDeck plugin installed; `--dry-run` makes no changes (no icon import, no page creation).
 
 ### Release zip for Ulanzi Studio
 
@@ -104,9 +124,9 @@ CPU, RAM, Storage and Pods come from Prometheus through the **Kubernetes API ser
 | CPU | `100 * sum(irate(node_cpu_seconds_total{mode!="idle"}[2m])) / sum(irate(node_cpu_seconds_total[2m]))` |
 | RAM | `100 * (1 - sum(node_memory_MemAvailable_bytes) / sum(node_memory_MemTotal_bytes))` |
 | Storage | `100 * (1 - sum(node_filesystem_avail_bytes{mountpoint="/"}) / sum(node_filesystem_size_bytes{mountpoint="/"}))` |
-| Pods | `count(kube_pod_status_phase{phase="Running"} == 1) or vector(0)` |
+| Pods | `count(kube_pod_status_phase{phase="Running"} == 1) or (count(kube_pod_status_phase) * 0)` |
 
-Defaults assume a **kube-prometheus-stack** release named `monitoring` in namespace `monitoring` (service `monitoring-kube-prometheus-prometheus`, port `9090`). Any Prometheus exposing the node-exporter and kube-state-metrics series works by changing the namespace/service/port per key. Cluster Status, Restart, Scale and CronJob work without Prometheus; the Nodes tile and the Cluster Dashboard node count come from the Kubernetes API.
+Defaults assume a **kube-prometheus-stack** release named `monitoring` in namespace `monitoring` (service `monitoring-kube-prometheus-prometheus`, port `9090`). Any Prometheus exposing the node-exporter and kube-state-metrics series works by changing the namespace/service/port per key. Cluster Status, Restart, Scale and CronJob work without Prometheus; the Nodes tile and the Cluster Dashboard node count come from the Kubernetes API. If kube-state-metrics is missing, the Pods tile shows `--` instead of a false `0`; if the suite is present but no pod is Running, it shows `0`.
 
 ## How it works
 
@@ -158,9 +178,11 @@ Test strategy:
 
 - `tests/kubeconfig.test.ts` — resolution order, merging, relative paths, errors.
 - `tests/operations.test.ts` — fake Kubernetes API: summary, pagination, restart/scale/CronJob mutations, exec credentials, error mapping.
-- `tests/metrics.test.ts` — Prometheus proxy parsing, counters, partial failures.
-- `tests/render.test.ts` — SVG generation for every card/tile (well-formed attributes, escaping, wide/square layouts).
-- `tests/plugin-smoke.test.ts` — builds the plugin, launches it against a fake Ulanzi host and a fake Kubernetes API, checks protocol events, images, gestures and settings.
+- `tests/metrics.test.ts` — Prometheus proxy parsing, counters, partial failures, stale-value merging.
+- `tests/diagnostics.test.ts` — read-only connection test: kubeconfig, API access, per-metric Prometheus results.
+- `tests/render.test.ts` — SVG generation for every card/tile (well-formed attributes, escaping, wide/square layouts, stale state).
+- `tests/plugin-smoke.test.ts` — builds the plugin, launches it against a fake Ulanzi host and a fake Kubernetes API, checks protocol events, images, gestures, shared polling and the property-inspector protocol.
+- `tests/setup-d200.test.ts` — fake Taurilanzi MCP: dry-run, apply, Home launcher, conflict/`--replace`, idempotence, missing token.
 - `tests/live.test.ts` — optional read-only check against the real cluster (`KUBEDECK_LIVE=1`).
 
 All test fixtures use reserved example domains and synthetic values; mutating operations are tested only against the fake API server.
@@ -168,23 +190,26 @@ All test fixtures use reserved example domains and synthetic values; mutating op
 Project layout:
 
 ```text
-src/core/         kubeconfig · API client · operations · metrics · SVG renderer
+src/core/         kubeconfig · API client · operations · metrics · diagnostics · SVG renderer
 src/plugin/       Ulanzi protocol adapter, polling, gestures, actions
 src/cli/          kubedeck status / contexts
 src/dashboard/    optional local HTTP dashboard server
+presets/          D200 preset definition used by setup:d200
 plugin/           manifest, icons, property inspectors, vendored Ulanzi SDKs
 dashboard/        optional web dashboard page
 docs/             RBAC example, brand banner, screenshots
 tests/            node:test suites
-scripts/          build (esbuild) and packaging
+scripts/          setup-d200, build (esbuild) and packaging
 ```
 
 CI runs typecheck, tests and build on pushes to `main` and on all pull requests, on Node 20 and Node 22 via GitHub Actions.
 
 ## Roadmap
 
+- [x] D200 preset page + `npm run setup:d200`
+- [x] Test connection, context picker and clear unavailable/stale metric states
+- [ ] Explicit target binding and safer confirmations for write actions (v0.6.0)
 - [ ] StatefulSet / DaemonSet restart and scale
-- [ ] Context and namespace dropdowns in the property inspector
 - [ ] On-deck label localisation (tiles currently use a short Italian/English mix)
 - [ ] Pod logs / port-forward actions
 - [ ] Argo CD / Flux status keys
